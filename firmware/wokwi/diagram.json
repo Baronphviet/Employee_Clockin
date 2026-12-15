@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "author": "FaceAttend-IoT",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-pir-motion-sensor", "id": "pir1", "top": -110, "left": -190, "attrs": {} },
+    { "type": "wokwi-pushbutton", "id": "btn1", "top": 70, "left": -200, "attrs": { "color": "red", "label": "Chấm công" } },
+    { "type": "wokwi-slide-switch", "id": "sw1", "top": 180, "left": -190, "attrs": { "value": "" } },
+    { "type": "wokwi-led", "id": "ledG", "top": -60, "left": 230, "attrs": { "color": "green", "label": "OK" } },
+    { "type": "wokwi-led", "id": "ledR", "top": 10, "left": 230, "attrs": { "color": "red", "label": "FAIL" } },
+    { "type": "wokwi-led", "id": "ledF", "top": 80, "left": 230, "attrs": { "color": "white", "label": "FLASH" } },
+    { "type": "wokwi-resistor", "id": "r1", "top": -15, "left": 160, "rotate": 0, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "r2", "top": 55, "left": 160, "rotate": 0, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "r3", "top": 125, "left": 160, "rotate": 0, "attrs": { "value": "220" } },
+    { "type": "wokwi-buzzer", "id": "bz1", "top": 170, "left": 230, "attrs": { "volume": "0.2" } }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "pir1:VCC", "esp:5V", "red", [] ],
+    [ "pir1:GND", "esp:GND.1", "black", [] ],
+    [ "pir1:OUT", "esp:13", "orange", [] ],
+    [ "btn1:1.r", "esp:14", "blue", [] ],
+    [ "btn1:2.r", "esp:GND.1", "black", [] ],
+    [ "sw1:1", "esp:GND.1", "black", [] ],
+    [ "sw1:2", "esp:27", "gold", [] ],
+    [ "sw1:3", "esp:3V3", "red", [] ],
+    [ "esp:15", "r1:1", "green", [] ],
+    [ "r1:2", "ledG:A", "green", [] ],
+    [ "ledG:C", "esp:GND.2", "black", [] ],
+    [ "esp:2", "r2:1", "red", [] ],
+    [ "r2:2", "ledR:A", "red", [] ],
+    [ "ledR:C", "esp:GND.2", "black", [] ],
+    [ "esp:4", "r3:1", "white", [] ],
+    [ "r3:2", "ledF:A", "white", [] ],
+    [ "ledF:C", "esp:GND.2", "black", [] ],
+    [ "esp:12", "bz1:2", "purple", [] ],
+    [ "bz1:1", "esp:GND.2", "black", [] ]
+  ],
+  "dependencies": {}
+}

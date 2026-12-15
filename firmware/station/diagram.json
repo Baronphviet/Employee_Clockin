@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "author": "FaceAttend-IoT",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 20, "left": 0, "attrs": {} },
+    { "type": "board-mfrc522", "id": "rfid1", "top": -230, "left": -70, "rotate": 0, "attrs": {} },
+    { "type": "board-ili9341-cap-touch", "id": "tft1", "top": -250, "left": 240, "rotate": 90, "attrs": {} },
+    { "type": "wokwi-membrane-keypad", "id": "keypad1", "top": 80, "left": 340, "attrs": {} },
+    { "type": "wokwi-relay-module", "id": "relay1", "top": 260, "left": 180, "attrs": {} },
+    { "type": "wokwi-led", "id": "ledLock", "top": 320, "left": 370, "attrs": { "color": "green", "label": "KHOA MO" } },
+    { "type": "wokwi-resistor", "id": "rLock", "top": 360, "left": 290, "attrs": { "value": "220" } },
+    { "type": "wokwi-led", "id": "ledAlarm", "top": 170, "left": -190, "attrs": { "color": "red", "label": "BAO DONG" } },
+    { "type": "wokwi-resistor", "id": "rAlarm", "top": 220, "left": -130, "attrs": { "value": "220" } },
+    { "type": "wokwi-led", "id": "ledFlash", "top": -50, "left": -190, "attrs": { "color": "white", "label": "CAM FLASH" } },
+    { "type": "wokwi-resistor", "id": "rFlash", "top": 0, "left": -130, "attrs": { "value": "220" } },
+    { "type": "wokwi-pir-motion-sensor", "id": "pir1", "top": -150, "left": -220, "attrs": {} },
+    { "type": "wokwi-buzzer", "id": "bz1", "top": 270, "left": -40, "attrs": { "volume": "0.2" } },
+    { "type": "wokwi-slide-switch", "id": "door1", "top": 80, "left": -200, "attrs": { "value": "", "label": "Cua" } }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+
+    [ "rfid1:3.3V", "esp:3V3", "red", [] ],
+    [ "rfid1:GND", "esp:GND.1", "black", [] ],
+    [ "rfid1:RST", "esp:4", "gray", [] ],
+    [ "rfid1:SDA", "esp:5", "violet", [] ],
+    [ "rfid1:SCK", "esp:18", "orange", [] ],
+    [ "rfid1:MOSI", "esp:23", "blue", [] ],
+    [ "rfid1:MISO", "esp:19", "green", [] ],
+
+    [ "tft1:VCC", "esp:3V3", "red", [] ],
+    [ "tft1:GND", "esp:GND.2", "black", [] ],
+    [ "tft1:SCK", "esp:18", "orange", [] ],
+    [ "tft1:MISO", "esp:19", "green", [] ],
+    [ "tft1:MOSI", "esp:23", "blue", [] ],
+    [ "tft1:CS", "esp:21", "cyan", [] ],
+    [ "tft1:D/C", "esp:22", "gold", [] ],
+    [ "tft1:RST", "esp:3V3", "red", [] ],
+    [ "tft1:LED", "esp:3V3", "red", [] ],
+
+    [ "keypad1:R1", "esp:13", "orange", [] ],
+    [ "keypad1:R2", "esp:14", "orange", [] ],
+    [ "keypad1:R3", "esp:27", "orange", [] ],
+    [ "keypad1:R4", "esp:26", "orange", [] ],
+    [ "keypad1:C1", "esp:25", "purple", [] ],
+    [ "keypad1:C2", "esp:33", "purple", [] ],
+    [ "keypad1:C3", "esp:32", "purple", [] ],
+    [ "keypad1:C4", "esp:15", "purple", [] ],
+
+    [ "relay1:VCC", "esp:5V", "red", [] ],
+    [ "relay1:GND", "esp:GND.2", "black", [] ],
+    [ "relay1:IN", "esp:16", "green", [] ],
+    [ "relay1:COM", "esp:3V3", "red", [] ],
+    [ "relay1:NO", "rLock:1", "green", [] ],
+    [ "rLock:2", "ledLock:A", "green", [] ],
+    [ "ledLock:C", "esp:GND.3", "black", [] ],
+
+    [ "esp:2", "rAlarm:1", "red", [] ],
+    [ "rAlarm:2", "ledAlarm:A", "red", [] ],
+    [ "ledAlarm:C", "esp:GND.1", "black", [] ],
+
+    [ "esp:12", "rFlash:1", "white", [] ],
+    [ "rFlash:2", "ledFlash:A", "white", [] ],
+    [ "ledFlash:C", "esp:GND.1", "black", [] ],
+
+    [ "pir1:VCC", "esp:5V", "red", [] ],
+    [ "pir1:GND", "esp:GND.1", "black", [] ],
+    [ "pir1:OUT", "esp:35", "cyan", [] ],
+
+    [ "bz1:2", "esp:17", "gold", [] ],
+    [ "bz1:1", "esp:GND.1", "black", [] ],
+
+    [ "door1:1", "esp:GND.1", "black", [] ],
+    [ "door1:2", "esp:34", "gold", [] ],
+    [ "door1:3", "esp:3V3", "red", [] ]
+  ],
+  "dependencies": {}
+}

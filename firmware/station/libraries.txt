@@ -1,0 +1,7 @@
+# Thư viện Wokwi tự cài (tab Library Manager)
+PubSubClient
+ArduinoJson
+MFRC522
+Adafruit GFX Library
+Adafruit ILI9341
+Keypad
