@@ -125,44 +125,32 @@ def main() -> None:
         "Hướng dẫn cài đặt & sử dụng FaceAttend-IoT",
     )
 
-    # 3. Sản phẩm: Code sạch
+    # 3. Sản phẩm: Code sạch (theo cấu trúc software / firmware / hardware / scripts)
     code_dir = OUT / "02_San_Pham" / "San_Pham" / "Code"
     code_dir.mkdir(parents=True, exist_ok=True)
-    for sub in ("server", "web", "desktop", "firmware", "iot", "reverse-engineering", "scripts", "design-system"):
+    for sub in ("software", "firmware", "hardware", "scripts", "docs"):
         if (ROOT / sub).exists():
             _copy_clean_tree(ROOT / sub, code_dir / sub)
-    for f in ("README.md", "HUONG_DAN_SU_DUNG.md", "requirements.txt", "pytest.ini", "run_server.bat", "run_desktop.bat", "run_tests.bat", "setup.bat"):
+    for f in ("README.md", "HUONG_DAN_SU_DUNG.md", "requirements.txt", "pytest.ini", "AGENTS.md"):
         if (ROOT / f).exists():
             shutil.copy2(ROOT / f, code_dir / f)
 
-    # 4. File thiết kế Wokwi
+    # 4. File thiết kế Wokwi (Mạch All-in-One 2 màn LCD 20x4 + RFID + Camera AI)
     wokwi_dir = OUT / "02_San_Pham" / "San_Pham" / "Thiet_Ke_Wokwi"
-    shutil.copytree(ROOT / "firmware" / "wokwi", wokwi_dir / "01_ESP32_CAM_Wokwi")
-    shutil.copytree(ROOT / "firmware" / "station", wokwi_dir / "02_Tram_RFID_OLED_Wokwi")
+    shutil.copytree(ROOT / "firmware" / "station", wokwi_dir / "01_Mach_All_In_One_Dual_LCD")
     (wokwi_dir / "HUONG_DAN_WOKWI.md").write_text(
         "# Hướng dẫn chạy mô phỏng phần cứng trên Wokwi\n\n"
-        "1. **Mạch ESP32-CAM** (`01_ESP32_CAM_Wokwi/`): mở `diagram.json` + `sketch.ino` trên wokwi.com.\n"
-        "2. **Mạch Trạm RFID + OLED + Keypad + Relay** (`02_Tram_RFID_OLED_Wokwi/`): mở `diagram.json` + `sketch.ino`.\n"
-        "3. Chạy server Python tại máy local (`uvicorn asgi:app --host 0.0.0.0 --port 8000`) và chạy `run_wokwi_bridge.bat` (hoặc `python firmware/simulator/wokwi_bridge.py`) để kết nối Wokwi với server.\n",
+        "1. Mở `01_Mach_All_In_One_Dual_LCD/`: nạp 3 file `libraries.txt`, `diagram.json`, `sketch.ino` lên wokwi.com (dự án ESP32).\n"
+        "2. Chạy server tại máy local: `.venv/bin/python -m uvicorn asgi:app --app-dir software/server --host 0.0.0.0 --port 8000`.\n"
+        "3. Chạy cầu nối MQTT hai chiều: `.venv/bin/python -u scripts/wokwi_bridge.py --topic faceattend-do81edp`.\n"
+        "4. Cả kết quả chấm khuôn mặt (Web/Desktop) và quẹt thẻ RFID (Wokwi) sẽ đồng bộ tức thì lên 2 màn LCD 20x4 (`0x27` & `0x26`).\n",
         encoding="utf-8",
     )
 
     # 5. Sản phẩm thực tế (hướng dẫn đấu nối khi mượn mạch khoa)
     hw_dir = OUT / "02_San_Pham" / "San_Pham" / "San_Pham_Thuc_Te"
     hw_dir.mkdir(parents=True, exist_ok=True)
-    (hw_dir / "HUONG_DAN_MACH_THUC_TE.md").write_text(
-        "# Hướng dẫn triển khai trên phần cứng thực tế (ESP32-CAM & ESP32 + RC522)\n\n"
-        "## 1. Bo mạch Camera (AI-Thinker ESP32-CAM)\n"
-        "- Nạp `Code/firmware/esp32cam/FaceAttendCam/FaceAttendCam.ino` qua mạch nạp USB-TTL (CH340/FT232).\n"
-        "- Nối GPIO0 xuống GND khi nạp, rút GPIO0 sau khi nạp xong và bấm Reset.\n"
-        "- Cấu hình Wi-Fi SSID/Password và IP server FastAPI (`http://<IP_MAY_TINH>:8000/api/devices/esp32cam-01/frame`).\n\n"
-        "## 2. Trạm kiểm soát cửa (ESP32 DevKit + MFRC522 + OLED SSD1306 + Keypad 4x4 + Relay 5V)\n"
-        "- **MFRC522 (SPI)**: SDA/SS -> GPIO 5, SCK -> GPIO 18, MOSI -> GPIO 23, MISO -> GPIO 19, RST -> GPIO 27, 3.3V & GND.\n"
-        "- **OLED SSD1306 (I2C)**: SDA -> GPIO 21, SCL -> GPIO 22, VCC -> 3.3V.\n"
-        "- **Relay khóa cửa**: IN -> GPIO 26, VCC -> 5V, GND chung.\n"
-        "- Tham khảo sơ đồ chân chi tiết trong `Thiet_Ke_Wokwi/02_Tram_RFID_OLED_Wokwi/diagram.json`.\n",
-        encoding="utf-8",
-    )
+    shutil.copy2(ROOT / "hardware" / "README.md", hw_dir / "HUONG_DAN_MACH_THUC_TE.md")
 
     (OUT / "README_NOP_BAI.md").write_text(
         "# Folder Nộp Bài Môn Hệ Thống Nhúng — FaceAttend-IoT\n\n"

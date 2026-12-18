@@ -1,40 +1,42 @@
 /*
- * FaceAttend-IoT – MẠCH TỔNG THỂ ALL-IN-ONE (Màn hình màu TFT ILI9341 320x240)
+ * FaceAttend-IoT - MACH TONG THE ALL-IN-ONE (2 Man hinh LCD 20x4 I2C sac net)
  *
- * Phần cứng trên 1 mạch ESP32 DevKit:
- *   1. Màn hình màu TFT ILI9341 320x240 (SPI chung 18/19/23, CS=21, DC=22):
- *      - Giao diện Biometric Terminal nhiều màu, hiển thị trạng thái cửa,
- *        kết quả nhận diện AI / Anti-Spoofing / RFID và bộ đếm lượt chấm công.
- *   2. Cụm Camera AI + Anti-Spoofing (qua cầu nối wokwi_bridge.py dùng webcam máy tính):
- *      - Cảm biến chuyển động PIR (GPIO35) hoặc phím 'C' -> nháy LED Flash (GPIO12)
- *      - Đóng gói header nhị phân 16 byte chuẩn att_codec -> MQTT faceattend/<TOPIC>/trigger
- *   3. Cụm Kiểm soát ra vào & Báo động:
- *      - Đầu đọc thẻ RFID MFRC522 (SPI CS=5, RST=4) + Bàn phím 4x4 (PIN)
- *      - Relay khoá cửa (GPIO16) + Công tắc cửa từ (GPIO34) + LED báo động (GPIO2) + Còi (GPIO17)
+ * Phan cung tren 1 mach ESP32 DevKit:
+ *   1. LCD 1 (0x27 - Nen xanh duong): Hien thi Ket qua cham cong (tu ca Khuon mat AI lan The RFID)
+ *   2. LCD 2 (0x26 - Nen xanh la): Hien thi Trang thai he thong (Tram, WiFi, MQTT, OK/ERR, Cua)
+ *   3. Cum Camera AI + Anti-Spoofing (qua cau noi MQTT scripts/wokwi_bridge.py):
+ *      - Cam bien chuyen dong PIR (GPIO35) hoac phim 'C' chup anh tu webcam may tinh
+ *      - Dong goi header nhi phan 16 byte chuan att_codec ('FA', v1, CRC-16)
+ *   4. Cum Kiem soat ra vao & Bao dong:
+ *      - Dau doc the RFID MFRC522 (SPI CS=5, RST=4) + Ban phim 4x4 nhap PIN
+ *      - Relay khoa cua (GPIO16) + Cong tac cua tu (GPIO34) + Coi (GPIO17) + LED bao dong (GPIO2)
+ *
+ * Ket noi MQTT hai chieu (dong bo ca Web Kiosk / Desktop lan RFID):
+ *   python -u scripts/wokwi_bridge.py --topic faceattend-do81edp
  */
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
+#include <Wire.h>
 #include <SPI.h>
 #include <MFRC522.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_ILI9341.h>
+#include <LiquidCrystal_I2C.h>
 #include <Keypad.h>
 
-// ======= TOPIC_ID khớp tham số --topic của scripts/wokwi_bridge.py =======
-const char *TOPIC_ID = "faceattend-do81edp";
+// ======= TOPIC_ID khop tham so --topic cua scripts/wokwi_bridge.py =======
+const char *TOPIC_ID  = "faceattend-do81edp";
 const char *MQTT_HOST = "broker.hivemq.com";
 const char *STATIONS[] = {"station-01", "station-02"};
 const uint16_t CAM_DEVICE_ID = 2;
 
-// ---- sơ đồ chân ----
+// ---- so do chan ----
+#define PIN_SDA 21
+#define PIN_SCL 22
 #define PIN_RC522_SS 5
 #define PIN_RC522_RST 4
 #define PIN_SCK 18
 #define PIN_MISO 19
 #define PIN_MOSI 23
-#define PIN_TFT_CS 21
-#define PIN_TFT_DC 22
 #define PIN_RELAY 16
 #define PIN_BUZZER 17
 #define PIN_DOOR 34
@@ -50,407 +52,432 @@ const uint16_t CAM_DEVICE_ID = 2;
 #define PIN_COL3 32
 #define PIN_COL4 15
 
-// ---- Bảng màu RGB565 chuẩn Biometric Terminal ----
-#define C_BG      0x0884  // #0B1120
-#define C_CARD    0x10C5  // #111827
-#define C_BORDER  0x320A  // #334155
-#define C_HEADER  0x0BB5  // #0F766E (Teal)
-#define C_OK      0x04AD  // #059669 (Green)
-#define C_ERR     0xD924  // #DC2626 (Red)
-#define C_INFO    0x231D  // #2563EB (Blue)
-#define C_WARN    0xDBA0  // #D97706 (Amber)
-#define C_TEXT    0xFFFF
-#define C_MUTED   0x9537
+const byte ROWS = 4, COLS = 4;
+char KEYS[ROWS][COLS] = {
+  {'1', '2', '3', 'A'},
+  {'4', '5', '6', 'B'},
+  {'7', '8', '9', 'C'},
+  {'*', '0', '#', 'D'},
+};
+byte rowPins[ROWS] = {PIN_ROW1, PIN_ROW2, PIN_ROW3, PIN_ROW4};
+byte colPins[COLS] = {PIN_COL1, PIN_COL2, PIN_COL3, PIN_COL4};
 
-const uint32_t REPLY_TIMEOUT_MS = 12000;
-const uint32_t PIN_TIMEOUT_MS = 20000;
-const uint32_t SAME_CARD_MS = 3000;
-const uint32_t PIR_COOLDOWN_MS = 5000;
-
+Keypad keypad(makeKeymap(KEYS), rowPins, colPins, ROWS, COLS);
 MFRC522 rfid(PIN_RC522_SS, PIN_RC522_RST);
-Adafruit_ILI9341 tft(PIN_TFT_CS, PIN_TFT_DC, -1);
-char keys[4][4] = {{'1', '2', '3', 'A'}, {'4', '5', '6', 'B'}, {'7', '8', '9', 'C'}, {'*', '0', '#', 'D'}};
-byte rowPins[4] = {PIN_ROW1, PIN_ROW2, PIN_ROW3, PIN_ROW4};
-byte colPins[4] = {PIN_COL1, PIN_COL2, PIN_COL3, PIN_COL4};
-Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4);
+LiquidCrystal_I2C lcdMain(0x27, 20, 4);    // LCD 1: Ket qua cham cong (Xanh duong)
+LiquidCrystal_I2C lcdStatus(0x26, 20, 4);  // LCD 2: Trang thai & Thong ke (Xanh la)
+WiFiClient wifiClient;
+PubSubClient mqtt(wifiClient);
 
-WiFiClient net;
-PubSubClient mqtt(net);
+// ---- Trang thai he thong ----
+enum UiState { ST_READY, ST_WAIT_REPLY, ST_PIN, ST_RESULT, ST_DOOR_ALARM };
+UiState uiState = ST_READY;
 
-enum StationState { ST_IDLE, ST_WAIT_REPLY, ST_WAIT_FACE_CAM, ST_ENTER_PIN, ST_SHOW };
-StationState state = ST_IDLE;
-int stationIdx = 0;
-String pendingUid = "", pin = "", lastUid = "";
-uint32_t stateSince = 0, lastCardAt = 0, lastPirAt = 0, unlockUntil = 0, showUntil = 0;
-uint32_t okCount = 0, errCount = 0;
-bool doorOpen = false, alarmOn = false, lastPir = false;
+int stationIdx = 0;  // 0 = station-01 (Cua chinh), 1 = station-02 (Phong server)
+String curUid = "";
+String pinBuf = "";
+unsigned long waitReplySince = 0;
+unsigned long showResultUntil = 0;
+unsigned long unlockUntil = 0;
+unsigned long alarmLedUntil = 0;
+unsigned long flashLedUntil = 0;
+unsigned long lastCamMs = 0;
+unsigned long lastDisplayMs = 0;
+unsigned long lastHb = 0;
+int lastDoor = -1;
+int lastPir = LOW;
 
-String base() { return String("faceattend/") + TOPIC_ID + "/station/" + STATIONS[stationIdx]; }
-String camTriggerTopic() { return String("faceattend/") + TOPIC_ID + "/trigger"; }
-String camResultTopic() { return String("faceattend/") + TOPIC_ID + "/result"; }
+unsigned long okCount = 0;
+unsigned long denyCount = 0;
+String lastSource = "SYS";
 
-// ------------------------------------------------------------------ att_codec (16-byte header)
-uint16_t attCrc16(const uint8_t *data, size_t len) {
+String mainLines[4] = {"", "", "", ""};
+String statusLines[4] = {"", "", "", ""};
+
+const char *DEMO_CARDS[] = {"01:02:03:04", "11:22:33:44", "AA:BB:CC:DD"};
+int demoCardIdx = 0;
+
+// ---- In dung 20 ky tu khong xoa toan man de tranh nhap nhay ----
+void writeLine20(LiquidCrystal_I2C &lcd, String cache[4], int row, const String &txt) {
+  char buf[21];
+  int len = txt.length();
+  for (int i = 0; i < 20; i++) {
+    buf[i] = (i < len) ? txt[i] : ' ';
+  }
+  buf[20] = '\0';
+  String s(buf);
+  if (cache[row] == s) return;
+  cache[row] = s;
+  lcd.setCursor(0, row);
+  lcd.print(buf);
+}
+
+void drawMain(const String &l0, const String &l1, const String &l2, const String &l3) {
+  writeLine20(lcdMain, mainLines, 0, l0);
+  writeLine20(lcdMain, mainLines, 1, l1);
+  writeLine20(lcdMain, mainLines, 2, l2);
+  writeLine20(lcdMain, mainLines, 3, l3);
+}
+
+void drawStatus() {
+  String l0 = String("TRAM: ") + STATIONS[stationIdx];
+  String l1 = String("WIFI:") + (WiFi.status() == WL_CONNECTED ? "OK  " : "WAIT") +
+              " MQTT:" + (mqtt.connected() ? "ON" : "--");
+  String l2 = String("OK:") + okCount + "  TU CHOI:" + denyCount;
+  String doorStr = (digitalRead(PIN_RELAY) == HIGH) ? "MO" : (lastDoor == 1 ? "MO!" : "DONG");
+  String l3 = String("CUA:") + doorStr + "  NGUON:" + lastSource;
+  writeLine20(lcdStatus, statusLines, 0, l0);
+  writeLine20(lcdStatus, statusLines, 1, l1);
+  writeLine20(lcdStatus, statusLines, 2, l2);
+  writeLine20(lcdStatus, statusLines, 3, l3);
+}
+
+void drawReady() {
+  uiState = ST_READY;
+  drawMain(
+    "FACEATTEND-IOT v2",
+    "SAN SANG CHAM CONG",
+    stationIdx == 0 ? "Quet RFID / Bam C" : "Phong Server: PIN",
+    "[A]Tram [C]Cam [D]?"
+  );
+  drawStatus();
+}
+
+void beep(int ms, int freq = 1800) {
+  tone(PIN_BUZZER, freq, ms);
+}
+
+void unlockDoor(unsigned long ms) {
+  digitalWrite(PIN_RELAY, HIGH);
+  unlockUntil = millis() + ms;
+  drawStatus();
+}
+
+// ---- Đóng gói header 16 byte att_codec (CRC-16/CCITT-FALSE) ----
+static uint16_t att_crc16(const uint8_t *d, size_t n) {
   uint16_t crc = 0xFFFF;
-  for (size_t i = 0; i < len; i++) {
-    crc ^= (uint16_t)data[i] << 8;
-    for (int b = 0; b < 8; b++) crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021) : (uint16_t)(crc << 1);
+  for (size_t i = 0; i < n; i++) {
+    crc ^= (uint16_t)d[i] << 8;
+    for (int b = 0; b < 8; b++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
   }
   return crc;
 }
 
-String packCameraHeaderHex(uint8_t flags) {
-  uint8_t h[16];
-  uint32_t ts = millis() / 1000;
-  h[0] = 0x46; h[1] = 0x41; h[2] = 0x01; h[3] = flags;
-  h[4] = (uint8_t)(CAM_DEVICE_ID & 0xFF); h[5] = (uint8_t)(CAM_DEVICE_ID >> 8);
-  h[6] = (uint8_t)(ts & 0xFF); h[7] = (uint8_t)((ts >> 8) & 0xFF);
-  h[8] = (uint8_t)((ts >> 16) & 0xFF); h[9] = (uint8_t)((ts >> 24) & 0xFF);
-  h[10] = 0; h[11] = 0; h[12] = 0; h[13] = 0;
-  uint16_t crc = attCrc16(h, 14);
-  h[14] = (uint8_t)(crc & 0xFF); h[15] = (uint8_t)(crc >> 8);
-  String out = "";
-  for (int i = 0; i < 16; i++) { if (h[i] < 0x10) out += '0'; out += String(h[i], HEX); }
-  return out;
+static void att_pack_header(uint8_t out[16], uint16_t dev, uint32_t ts, uint32_t len, uint8_t flags) {
+  out[0] = 0x46; out[1] = 0x41; out[2] = 1; out[3] = flags;
+  out[4] = dev & 0xFF; out[5] = dev >> 8;
+  for (int i = 0; i < 4; i++) out[6 + i] = (ts >> (8 * i)) & 0xFF;
+  for (int i = 0; i < 4; i++) out[10 + i] = (len >> (8 * i)) & 0xFF;
+  uint16_t crc = att_crc16(out, 14);
+  out[14] = crc & 0xFF; out[15] = crc >> 8;
 }
 
-// ------------------------------------------------------------------ Giao diện đồ hoạ TFT ILI9341 (320x240)
-void drawHeader() {
-  tft.fillRect(0, 0, 320, 34, C_HEADER);
-  tft.setTextSize(2);
-  tft.setTextColor(C_TEXT);
-  tft.setCursor(10, 9);
-  tft.print("FACEATTEND");
-
-  tft.setTextSize(1);
-  tft.setCursor(142, 13);
-  tft.print(STATIONS[stationIdx]);
-
-  bool online = WiFi.isConnected() && mqtt.connected();
-  tft.fillCircle(248, 17, 5, online ? 0x07E0 : C_WARN);
-  tft.setCursor(258, 13);
-  tft.print(online ? "MQTT:ON" : "NO MQTT");
-}
-
-void drawStatsBar() {
-  // 3 ô trạng thái phía dưới (y = 166..210)
-  tft.fillRoundRect(10, 166, 94, 44, 6, C_CARD);
-  tft.drawRoundRect(10, 166, 94, 44, 6, C_BORDER);
-  tft.setTextSize(1); tft.setTextColor(C_MUTED); tft.setCursor(18, 173); tft.print("HOP LE");
-  tft.setTextSize(2); tft.setTextColor(C_OK); tft.setCursor(18, 188); tft.print(okCount);
-
-  tft.fillRoundRect(113, 166, 94, 44, 6, C_CARD);
-  tft.drawRoundRect(113, 166, 94, 44, 6, C_BORDER);
-  tft.setTextSize(1); tft.setTextColor(C_MUTED); tft.setCursor(121, 173); tft.print("TU CHOI");
-  tft.setTextSize(2); tft.setTextColor(C_ERR); tft.setCursor(121, 188); tft.print(errCount);
-
-  tft.fillRoundRect(216, 166, 94, 44, 6, C_CARD);
-  tft.drawRoundRect(216, 166, 94, 44, 6, C_BORDER);
-  tft.setTextSize(1); tft.setTextColor(C_MUTED); tft.setCursor(224, 173); tft.print("CUA");
-  tft.setTextSize(2);
-  if (alarmOn) { tft.setTextColor(C_ERR); tft.setCursor(224, 188); tft.print("BAO!"); }
-  else if (unlockUntil) { tft.setTextColor(C_OK); tft.setCursor(224, 188); tft.print("MO"); }
-  else { tft.setTextColor(C_TEXT); tft.setCursor(224, 188); tft.print("DONG"); }
-
-  // Thanh phím tắt đáy màn hình
-  tft.fillRect(0, 218, 320, 22, C_CARD);
-  tft.setTextSize(1); tft.setTextColor(C_MUTED);
-  tft.setCursor(12, 225);
-  tft.print("[A] Doi tram    [C] Camera AI    [D] Thong tin");
-}
-
-void drawScreen(uint16_t accent, const String &title, const String &l1, const String &l2, const String &l3) {
-  drawHeader();
-  tft.fillRect(0, 34, 320, 130, C_BG);
-  tft.fillRoundRect(10, 44, 300, 114, 8, C_CARD);
-  tft.drawRoundRect(10, 44, 300, 114, 8, accent);
-  tft.fillRect(10, 44, 8, 114, accent);
-
-  tft.setTextSize(2);
-  tft.setTextColor(accent);
-  tft.setCursor(28, 56);
-  tft.print(title.substring(0, 22));
-
-  tft.setTextSize(2);
-  tft.setTextColor(C_TEXT);
-  tft.setCursor(28, 86);
-  tft.print(l1.substring(0, 22));
-
-  tft.setTextSize(1);
-  tft.setTextColor(C_MUTED);
-  tft.setCursor(28, 116);
-  tft.print(l2.substring(0, 42));
-  tft.setCursor(28, 134);
-  tft.print(l3.substring(0, 42));
-
-  drawStatsBar();
-}
-
-void idleScreen() {
-  if (alarmOn) {
-    drawScreen(C_ERR, "CANH BAO BAO DONG", "CUA MO TRAI PHEP!", "Quet the hop le de tat", "Khu vuc: " + String(STATIONS[stationIdx]));
-  } else {
-    drawScreen(C_INFO, "SAN SANG CHAM CONG", "Quet the RFID / Bam C",
-               stationIdx == 0 ? "Cua chinh: cham cong tu dong" : "Phong server: RFID + PIN + Mat",
-               "Hoac kich hoat cam bien PIR");
-  }
-}
-
-void pinScreen() {
-  String stars = "";
-  for (unsigned i = 0; i < pin.length(); i++) stars += '*';
-  drawScreen(C_WARN, "NHAP MA PIN", "PIN: " + (stars.length() ? stars : String("____")),
-             "The: " + pendingUid, "Bam # de gui  |  * de huy");
-}
-
-// ------------------------------------------------------------------ âm thanh / khoá
-void beep(int ms, int freq = 2700) { tone(PIN_BUZZER, freq, ms); delay(ms + 30); noTone(PIN_BUZZER); }
-
-void unlock(uint32_t ms) {
-  digitalWrite(PIN_RELAY, HIGH);
-  unlockUntil = millis() + ms;
-  beep(120);
-}
-
-// ------------------------------------------------------------------ Camera AI trigger
-void triggerFaceScan(bool fromPir) {
-  if (!mqtt.connected()) return;
-  digitalWrite(PIN_FLASH, HIGH);
-  String pkt = packCameraHeaderHex(fromPir ? 0x01 : 0x00);
-  String payload = "{\"packet\":\"" + pkt + "\",\"source\":\"webcam\"}";
-  mqtt.publish(camTriggerTopic().c_str(), payload.c_str());
-  delay(150);
-  digitalWrite(PIN_FLASH, LOW);
-  state = ST_WAIT_FACE_CAM;
-  stateSince = millis();
-  drawScreen(C_INFO, "CAMERA AI + LIVENESS", "Dang chup & nhan dien...",
-             fromPir ? "Nguon: Cam bien PIR" : "Nguon: Bam phim C",
-             "Vui long nhin thang vao camera");
-  Serial.println("[CAM] Trigger sent: " + pkt);
-}
-
-// ------------------------------------------------------------------ MQTT Station & Camera
-void publishScan(const String &uid, const String &p) {
-  JsonDocument d;
-  d["uid"] = uid;
-  if (p.length()) d["pin"] = p;
+void publishScan(const String &uid, const String &pin = "") {
+  StaticJsonDocument<192> doc;
+  doc["uid"] = uid;
+  if (pin.length()) doc["pin"] = pin;
   String out;
-  serializeJson(d, out);
-  mqtt.publish((base() + "/scan").c_str(), out.c_str());
-  state = ST_WAIT_REPLY;
-  stateSince = millis();
-  drawScreen(C_WARN, "DANG XAC THUC...", "The: " + uid,
-             p.length() ? "Da gui kem ma PIN" : "Dang kiem tra quyen ra vao",
-             "Cho phan hoi tu may chu...");
+  serializeJson(doc, out);
+  String t = String("faceattend/") + TOPIC_ID + "/station/" + STATIONS[stationIdx] + "/scan";
+  mqtt.publish(t.c_str(), out.c_str());
+  uiState = ST_WAIT_REPLY;
+  waitReplySince = millis();
+  lastSource = "RFID";
+  drawMain(
+    String("THE: ") + uid,
+    "DANG KIEM TRA...",
+    String("Tram: ") + STATIONS[stationIdx],
+    "Cho phan hoi server"
+  );
+  drawStatus();
 }
 
-void publishDoor(bool open) {
-  String out = String("{\"open\":") + (open ? 1 : 0) + "}";
-  mqtt.publish((base() + "/door").c_str(), out.c_str());
+void triggerCameraCapture() {
+  if (!mqtt.connected()) return;
+  if (millis() - lastCamMs < 2500) return;
+  lastCamMs = millis();
+
+  digitalWrite(PIN_FLASH, HIGH);
+  flashLedUntil = millis() + 90;
+
+  uint8_t hdr[16];
+  att_pack_header(hdr, CAM_DEVICE_ID, (uint32_t)(millis() / 1000), 0, 0x01);
+  char hex[33];
+  for (int i = 0; i < 16; i++) sprintf(hex + i * 2, "%02x", hdr[i]);
+  hex[32] = 0;
+
+  String t = String("faceattend/") + TOPIC_ID + "/trigger";
+  String p = String("{\"packet\":\"") + hex + "\",\"source\":\"webcam\"}";
+  mqtt.publish(t.c_str(), p.c_str());
+  lastSource = "CAM";
+  drawMain(
+    "CHUP CAMERA AI...",
+    "Dang gui anh ve may",
+    "chup + chong gia mao",
+    "Vui long doi ket qua"
+  );
+  uiState = ST_WAIT_REPLY;
+  waitReplySince = millis();
+  drawStatus();
+  Serial.printf("Trigger Camera AI: %s\n", hex);
 }
 
-void onMessage(char *topic, byte *payload, unsigned int len) {
-  String t = String(topic);
-  JsonDocument d;
-  if (deserializeJson(d, payload, len)) return;
+void applyDisplayResult(const String &decision, const String &src, String lines[4], unsigned long unlockMs) {
+  lastSource = src.length() ? src : "SYS";
+  lastDisplayMs = millis();
 
-  if (t == camResultTopic()) {
-    if (state != ST_WAIT_FACE_CAM) return;
-    String led = d["led"] | "red";
-    String status = d["status"] | "error";
-    String code = d["code"] | "";
-    Serial.printf("[CAM reply] led=%s status=%s code=%s\n", led.c_str(), status.c_str(), code.c_str());
-    if (led == "green") {
-      okCount++;
-      alarmOn = false;
-      digitalWrite(PIN_ALARM_LED, LOW);
-      unlock(5000);
-      drawScreen(C_OK, "MO CUA (FACE AI)", code.length() ? code : status, "Trang thai: " + status, "Chong gia mao: DAT (Mo 5s)");
-    } else if (status == "spoof_suspected" || status == "liveness_failed") {
-      errCount++;
-      digitalWrite(PIN_ALARM_LED, HIGH);
-      drawScreen(C_ERR, "CANH BAO GIA MAO!", "TU CHOI CHAM CONG", "Ly do: " + status, "Phat hien anh / gia lap");
-      beep(200, 900); delay(60); beep(200, 900);
-      digitalWrite(PIN_ALARM_LED, alarmOn ? HIGH : LOW);
-    } else {
-      errCount++;
-      drawScreen(led == "yellow" ? C_WARN : C_ERR,
-                 led == "yellow" ? "CHUA THAY MAT" : "KHONG NHAN RA",
-                 "Trang thai: " + status, "Dua mat vao giua khung", "Thu lai sau vai giay");
-      beep(90, 1000);
-    }
-    state = ST_SHOW;
-    showUntil = millis() + 4500;
-    return;
-  }
-
-  if (t != base() + "/reply") return;
-  String decision = d["decision"] | "ERROR";
-  String lines[4];
-  int n = 0;
-  for (JsonVariant v : d["lines"].as<JsonArray>()) if (n < 4) lines[n++] = v.as<String>();
-  Serial.printf("[reply] %s\n", decision.c_str());
-
-  if (decision == "ALARM") {
-    alarmOn = true;
-    errCount++;
-    digitalWrite(PIN_ALARM_LED, HIGH);
-    drawScreen(C_ERR, "CANH BAO CAY CUA!", n > 0 ? lines[0] : "MO CUA TRAI PHEP",
-               n > 1 ? lines[1] : "Su kien da ghi ve Server", "Quet the hop le de tat bao dong");
-    for (int i = 0; i < 4; i++) beep(150, 1800);
-    showUntil = millis() + 4500;
-    state = ST_SHOW;
-    return;
-  }
-  if (state != ST_WAIT_REPLY) return;
-  if (decision == "NEED_PIN") {
-    pin = "";
-    state = ST_ENTER_PIN;
-    stateSince = millis();
-    beep(60);
-    pinScreen();
-    return;
-  }
   if (decision == "GRANTED") {
     okCount++;
-    alarmOn = false;
-    digitalWrite(PIN_ALARM_LED, LOW);
-    unlock(d["unlock_ms"] | 5000);
-    drawScreen(C_OK, "MO CUA (RFID)", n > 0 ? lines[0] : pendingUid, n > 1 ? lines[1] : "Xac thuc hop le", "Relay da mo khoa");
-  } else {
-    errCount++;
-    drawScreen(C_ERR, decision == "DENIED" ? "TU CHOI TRUY CAP" : decision,
-               n > 0 ? lines[0] : pendingUid, n > 1 ? lines[1] : "Khong du quyen / sai PIN", "");
+    beep(120, 2200);
+    if (unlockMs > 0) unlockDoor(unlockMs);
+    drawMain(
+      lines[0].length() ? lines[0] : "CHAM CONG HOP LE",
+      lines[1],
+      lines[2],
+      lines[3]
+    );
+    uiState = ST_RESULT;
+    showResultUntil = millis() + 6000;
+  } else if (decision == "INFO") {
+    beep(80, 1400);
+    drawMain(
+      lines[0].length() ? lines[0] : "THONG BAO CA LAM",
+      lines[1],
+      lines[2],
+      lines[3]
+    );
+    uiState = ST_RESULT;
+    showResultUntil = millis() + 5000;
+  } else if (decision == "ALARM") {
+    denyCount++;
     digitalWrite(PIN_ALARM_LED, HIGH);
-    beep(80, 900); delay(60); beep(80, 900); delay(60); beep(80, 900);
-    digitalWrite(PIN_ALARM_LED, alarmOn ? HIGH : LOW);
+    alarmLedUntil = millis() + 900;
+    beep(600, 2600);
+    drawMain(
+      "! CANH BAO AN NINH !",
+      lines[0],
+      lines[1],
+      "Dong cua lai ngay!"
+    );
+    uiState = ST_DOOR_ALARM;
+    showResultUntil = millis() + 6000;
+  } else {
+    denyCount++;
+    digitalWrite(PIN_ALARM_LED, HIGH);
+    alarmLedUntil = millis() + 500;
+    beep(380, 650);
+    drawMain(
+      lines[0].length() ? lines[0] : "CHAM CA KHONG DUOC",
+      lines[1],
+      lines[2],
+      lines[3]
+    );
+    uiState = ST_RESULT;
+    showResultUntil = millis() + 5500;
   }
-  state = ST_SHOW;
-  showUntil = millis() + 4500;
+  drawStatus();
+}
+
+void handleMqttMessage(char *topic, byte *payload, unsigned int len) {
+  StaticJsonDocument<768> doc;
+  if (deserializeJson(doc, payload, len)) return;
+  String tp(topic);
+
+  // 1. Kenh dong bo 2 chieu chung (Web Kiosk Face AI / Desktop / ESP32-CAM)
+  if (tp.endsWith("/display")) {
+    String dec = doc["decision"] | "INFO";
+    String src = doc["source"] | "FACE";
+    String ls[4] = {"", "", "", ""};
+    JsonArray arr = doc["lines"];
+    for (int i = 0; i < 4 && i < (int)arr.size(); i++) {
+      ls[i] = arr[i].as<const char *>();
+    }
+    unsigned long ul = doc["unlock_ms"] | 0;
+    applyDisplayResult(dec, src, ls, ul);
+    return;
+  }
+
+  // 2. Ket qua fallback tu kenh Camera /trigger cu
+  if (tp.endsWith("/result")) {
+    if (millis() - lastDisplayMs < 1500) return;  // Tranh ghi de su kien /display vua toi
+    const char *led = doc["led"] | "red";
+    const char *st = doc["status"] | "";
+    const char *code = doc["code"] | "";
+    String ls[4] = {
+      String(code[0] ? code : "CHUA RO") + " [CAM]",
+      String("TT: ") + st,
+      String(led) == "green" ? "CHAM CONG THANH CONG" : "TU CHOI / CHONG GIA",
+      ""
+    };
+    applyDisplayResult(String(led) == "green" ? "GRANTED" : "DENIED", "CAM", ls, String(led) == "green" ? 5000 : 0);
+    return;
+  }
+
+  // 3. Phan hoi tu tram RFID (/station/<id>/reply)
+  String expected = String("faceattend/") + TOPIC_ID + "/station/" + STATIONS[stationIdx] + "/reply";
+  if (tp != expected) return;
+
+  String dec = doc["decision"] | "ERROR";
+  String ls[4] = {"", "", "", ""};
+  JsonArray arr = doc["lines"];
+  for (int i = 0; i < 4 && i < (int)arr.size(); i++) {
+    ls[i] = arr[i].as<const char *>();
+  }
+
+  if (dec == "NEED_PIN") {
+    pinBuf = "";
+    uiState = ST_PIN;
+    drawMain(
+      ls[0].length() ? ls[0] : curUid,
+      "NHAP MA PIN ROI #",
+      "PIN: ",
+      "[*] Xoa   [#] Gui"
+    );
+    beep(60, 1600);
+    drawStatus();
+  } else {
+    applyDisplayResult(dec, "RFID", ls, doc["unlock_ms"] | 0);
+  }
 }
 
 void ensureMqtt() {
-  if (mqtt.connected()) return;
-  static uint32_t lastTry = 0;
-  if (millis() - lastTry < 3000) return;
-  lastTry = millis();
-  String id = String("fa-tft-") + String((uint32_t)ESP.getEfuseMac(), HEX);
-  if (mqtt.connect(id.c_str())) {
-    mqtt.subscribe((String("faceattend/") + TOPIC_ID + "/station/+/reply").c_str());
-    mqtt.subscribe(camResultTopic().c_str());
-    mqtt.publish((String("faceattend/") + TOPIC_ID + "/status").c_str(), "{\"online\":true}", true);
-    Serial.println("MQTT OK, topic " + base() + " & " + camTriggerTopic());
-    if (state == ST_IDLE) idleScreen();
+  if (WiFi.status() != WL_CONNECTED || mqtt.connected()) return;
+  String cid = String("fa-dual-") + String((uint32_t)ESP.getEfuseMac(), HEX);
+  if (mqtt.connect(cid.c_str())) {
+    String base = String("faceattend/") + TOPIC_ID;
+    mqtt.subscribe((base + "/display").c_str(), 1);
+    mqtt.subscribe((base + "/result").c_str(), 1);
+    mqtt.subscribe((base + "/station/" + STATIONS[0] + "/reply").c_str(), 1);
+    mqtt.subscribe((base + "/station/" + STATIONS[1] + "/reply").c_str(), 1);
+    mqtt.publish((base + "/status").c_str(), "{\"online\":true,\"lcd\":\"dual_20x4\"}");
+    Serial.printf("MQTT OK, topic %s/display & %s/station/%s\n",
+                  base.c_str(), base.c_str(), STATIONS[stationIdx]);
+    drawStatus();
   }
-}
-
-// ------------------------------------------------------------------ RFID
-String readUid() {
-  if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) return "";
-  String s = "";
-  for (byte i = 0; i < rfid.uid.size; i++) {
-    if (i) s += ':';
-    if (rfid.uid.uidByte[i] < 0x10) s += '0';
-    s += String(rfid.uid.uidByte[i], HEX);
-  }
-  s.toUpperCase();
-  rfid.PICC_HaltA();
-  return s;
 }
 
 void setup() {
   Serial.begin(115200);
-  pinMode(PIN_RC522_SS, OUTPUT); digitalWrite(PIN_RC522_SS, HIGH);
-  pinMode(PIN_TFT_CS, OUTPUT); digitalWrite(PIN_TFT_CS, HIGH);
-  pinMode(PIN_RELAY, OUTPUT);
-  pinMode(PIN_ALARM_LED, OUTPUT);
-  pinMode(PIN_FLASH, OUTPUT);
+  pinMode(PIN_RELAY, OUTPUT);     digitalWrite(PIN_RELAY, LOW);
+  pinMode(PIN_BUZZER, OUTPUT);
+  pinMode(PIN_FLASH, OUTPUT);     digitalWrite(PIN_FLASH, LOW);
+  pinMode(PIN_ALARM_LED, OUTPUT); digitalWrite(PIN_ALARM_LED, LOW);
   pinMode(PIN_DOOR, INPUT);
   pinMode(PIN_PIR, INPUT);
 
-  SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI);
-  tft.begin();
-  tft.setRotation(1);
-  tft.fillScreen(C_BG);
+  Wire.begin(PIN_SDA, PIN_SCL);
+  lcdMain.init();   lcdMain.backlight();
+  lcdStatus.init(); lcdStatus.backlight();
+
+  SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI, PIN_RC522_SS);
   rfid.PCD_Init();
 
-  drawScreen(C_INFO, "KHOI DONG HE THONG", "FaceAttend-IoT v2", "Dang ket noi WiFi Wokwi-GUEST...", "Khoi tao RFID & Camera AI");
+  drawMain("KHOI DONG HE THONG", "FaceAttend-IoT v2", "Dang ket noi WiFi...", "Dual LCD 20x4 I2C");
+  drawStatus();
 
   WiFi.begin("Wokwi-GUEST", "", 6);
-  while (WiFi.status() != WL_CONNECTED) delay(100);
-  Serial.println("WiFi OK " + WiFi.localIP().toString());
+  for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) delay(250);
+  Serial.println(WiFi.status() == WL_CONNECTED ? ("WiFi OK " + WiFi.localIP().toString()) : "WiFi FAILED");
 
   mqtt.setServer(MQTT_HOST, 1883);
-  mqtt.setBufferSize(768);
-  mqtt.setCallback(onMessage);
-  doorOpen = digitalRead(PIN_DOOR);
-  lastPir = digitalRead(PIN_PIR);
-  idleScreen();
+  mqtt.setBufferSize(1024);
+  mqtt.setKeepAlive(60);
+  mqtt.setSocketTimeout(15);
+  mqtt.setCallback(handleMqttMessage);
+  ensureMqtt();
+  drawReady();
 }
 
 void loop() {
   ensureMqtt();
   mqtt.loop();
-  uint32_t now = millis();
+  unsigned long now = millis();
 
   if (unlockUntil && now > unlockUntil) {
     digitalWrite(PIN_RELAY, LOW);
     unlockUntil = 0;
-    if (state == ST_IDLE) idleScreen();
+    drawStatus();
+  }
+  if (alarmLedUntil && now > alarmLedUntil) {
+    digitalWrite(PIN_ALARM_LED, LOW);
+    alarmLedUntil = 0;
+  }
+  if (flashLedUntil && now > flashLedUntil) {
+    digitalWrite(PIN_FLASH, LOW);
+    flashLedUntil = 0;
+  }
+  if (uiState == ST_WAIT_REPLY && now - waitReplySince > 15000) {
+    String errLs[4] = {"MAT KET NOI BRIDGE", "Khong nhan phan hoi", "Kiem tra server 8000", "va wokwi_bridge.py"};
+    applyDisplayResult("ERROR", lastSource, errLs, 0);
+  }
+  if ((uiState == ST_RESULT || uiState == ST_DOOR_ALARM) && now > showResultUntil) {
+    drawReady();
   }
 
-  bool d = digitalRead(PIN_DOOR);
-  if (d != doorOpen) {
-    doorOpen = d;
-    publishDoor(d);
-    Serial.printf("Cua %s\n", d ? "MO" : "DONG");
-  }
-
-  bool pir = digitalRead(PIN_PIR);
-  if (pir && !lastPir && state == ST_IDLE && mqtt.connected() && (now - lastPirAt > PIR_COOLDOWN_MS)) {
-    lastPirAt = now;
-    triggerFaceScan(true);
+  // ---- Cam bien chuyen dong PIR -> Chup Camera AI ----
+  int pir = digitalRead(PIN_PIR);
+  if (pir == HIGH && lastPir == LOW && uiState != ST_PIN) {
+    triggerCameraCapture();
   }
   lastPir = pir;
 
+  // ---- Cong tac cua -> Phat hien mo cua trai phep ----
+  int door = digitalRead(PIN_DOOR);
+  if (door != lastDoor) {
+    lastDoor = door;
+    String t = String("faceattend/") + TOPIC_ID + "/station/" + STATIONS[stationIdx] + "/door";
+    mqtt.publish(t.c_str(), door ? "{\"open\":1}" : "{\"open\":0}");
+    drawStatus();
+  }
+
+  // ---- Doc the RFID that ----
+  if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
+    String u = "";
+    for (byte i = 0; i < rfid.uid.size; i++) {
+      if (i) u += ":";
+      if (rfid.uid.uidByte[i] < 0x10) u += "0";
+      u += String(rfid.uid.uidByte[i], HEX);
+    }
+    u.toUpperCase();
+    curUid = u;
+    rfid.PICC_HaltA();
+    rfid.PCD_StopCrypto1();
+    publishScan(curUid);
+  }
+
+  // ---- Ban phim 4x4 ----
   char k = keypad.getKey();
-  if (k == 'A' && (state == ST_IDLE || state == ST_SHOW)) {
-    stationIdx = 1 - stationIdx;
-    beep(40);
-    state = ST_IDLE;
-    idleScreen();
-  } else if (k == 'C' && state == ST_IDLE && mqtt.connected()) {
-    beep(40);
-    triggerFaceScan(false);
-  } else if (k == 'D' && state == ST_IDLE) {
-    drawScreen(C_INFO, "THONG TIN KET NOI", "IP: " + WiFi.localIP().toString(),
-               String("Topic: ") + TOPIC_ID,
-               String("MQTT: ") + (mqtt.connected() ? "Connected" : "Offline"));
-    state = ST_SHOW; showUntil = now + 5000;
-  } else if (state == ST_ENTER_PIN && k) {
-    if (k >= '0' && k <= '9' && pin.length() < 8) { pin += k; beep(20); pinScreen(); }
-    else if (k == 'C' && pin.length()) { pin.remove(pin.length() - 1); pinScreen(); }
-    else if (k == '#' && pin.length() >= 4) publishScan(pendingUid, pin);
-    else if (k == '*') { state = ST_IDLE; idleScreen(); }
-  }
-
-  if (state == ST_ENTER_PIN && now - stateSince > PIN_TIMEOUT_MS) { state = ST_IDLE; idleScreen(); }
-  if ((state == ST_WAIT_REPLY || state == ST_WAIT_FACE_CAM) && now - stateSince > REPLY_TIMEOUT_MS) {
-    errCount++;
-    drawScreen(C_ERR, "MAT KET NOI BRIDGE", "Khong nhan duoc phan hoi", "Kiem tra scripts/wokwi_bridge.py", "va FastAPI server :8000");
-    beep(300, 600);
-    state = ST_SHOW; showUntil = now + 3500;
-  }
-  if (state == ST_SHOW && now > showUntil) { state = ST_IDLE; idleScreen(); }
-
-  if (state == ST_IDLE && mqtt.connected()) {
-    String uid = readUid();
-    if (uid.length() && !(uid == lastUid && now - lastCardAt < SAME_CARD_MS)) {
-      lastUid = uid; lastCardAt = now;
-      pendingUid = uid;
-      Serial.println("The: " + uid);
-      publishScan(uid, "");
+  if (k) {
+    if (uiState == ST_PIN) {
+      if (k >= '0' && k <= '9' && pinBuf.length() < 8) {
+        pinBuf += k;
+        String masked = "PIN: ";
+        for (unsigned int i = 0; i < pinBuf.length(); i++) masked += "*";
+        writeLine20(lcdMain, mainLines, 2, masked);
+        beep(35, 1900);
+      } else if (k == '*') {
+        pinBuf = "";
+        writeLine20(lcdMain, mainLines, 2, "PIN: ");
+      } else if (k == '#' && pinBuf.length() >= 4) {
+        publishScan(curUid, pinBuf);
+      }
+    } else if (k == 'A') {
+      stationIdx = 1 - stationIdx;
+      beep(50, 1500);
+      drawReady();
+    } else if (k == 'C') {
+      triggerCameraCapture();
+    } else if (k == 'D') {
+      curUid = DEMO_CARDS[demoCardIdx];
+      demoCardIdx = (demoCardIdx + 1) % 3;
+      publishScan(curUid);
     }
   }
-  delay(10);
+
+  // ---- Heartbeat moi 15 giay ----
+  if (mqtt.connected() && now - lastHb > 15000) {
+    lastHb = now;
+    String stTopic = String("faceattend/") + TOPIC_ID + "/status";
+    mqtt.publish(stTopic.c_str(), "{\"online\":true}");
+  }
 }

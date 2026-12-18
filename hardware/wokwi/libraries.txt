@@ -1,0 +1,5 @@
+PubSubClient
+ArduinoJson
+MFRC522
+LiquidCrystal I2C
+Keypad

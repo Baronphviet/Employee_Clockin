@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "author": "FaceAttend-IoT",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 70, "left": 20, "attrs": {} },
+    {
+      "type": "wokwi-lcd2004",
+      "id": "lcdMain",
+      "top": -260,
+      "left": -180,
+      "attrs": { "pins": "i2c", "i2cAddress": "0x27", "background": "blue" }
+    },
+    {
+      "type": "wokwi-lcd2004",
+      "id": "lcdStatus",
+      "top": -260,
+      "left": 180,
+      "attrs": { "pins": "i2c", "i2cAddress": "0x26", "background": "green" }
+    },
+    { "type": "board-mfrc522", "id": "rfid1", "top": -40, "left": -240, "attrs": {} },
+    { "type": "wokwi-membrane-keypad", "id": "keypad1", "top": 120, "left": -280, "attrs": {} },
+    { "type": "wokwi-pir-motion-sensor", "id": "pir1", "top": -40, "left": 220, "attrs": {} },
+    { "type": "wokwi-led", "id": "ledFlash", "top": 95, "left": 270, "attrs": { "color": "white", "label": "CAM FLASH" } },
+    { "type": "wokwi-resistor", "id": "rFlash", "top": 165, "left": 265, "attrs": { "value": "220" } },
+    { "type": "wokwi-relay-module", "id": "relay1", "top": 220, "left": 190, "attrs": {} },
+    { "type": "wokwi-led", "id": "ledLock", "top": 295, "left": 300, "attrs": { "color": "green", "label": "KHOA MO" } },
+    { "type": "wokwi-resistor", "id": "rLock", "top": 355, "left": 285, "attrs": { "value": "220" } },
+    { "type": "wokwi-buzzer", "id": "bz1", "top": 320, "left": -10, "attrs": { "volume": "0.6" } },
+    { "type": "wokwi-led", "id": "ledAlarm", "top": 205, "left": -40, "attrs": { "color": "red", "label": "BAO DONG" } },
+    { "type": "wokwi-resistor", "id": "rAlarm", "top": 260, "left": -45, "attrs": { "value": "220" } },
+    { "type": "wokwi-slide-switch", "id": "door1", "top": 335, "left": 85, "attrs": {} }
+  ],
+  "connections": [
+    [ "lcdMain:VCC", "esp:5V", "red", [ "h-16", "v310" ] ],
+    [ "lcdMain:GND", "esp:GND.1", "black", [ "h-24", "v340" ] ],
+    [ "lcdMain:SDA", "esp:21", "#f59e0b", [ "h-10", "v200", "h280" ] ],
+    [ "lcdMain:SCL", "esp:22", "#3b82f6", [ "h-14", "v208", "h284" ] ],
+
+    [ "lcdStatus:VCC", "esp:5V", "red", [ "h-12", "v310" ] ],
+    [ "lcdStatus:GND", "esp:GND.1", "black", [ "h-20", "v340" ] ],
+    [ "lcdStatus:SDA", "esp:21", "#f59e0b", [ "h-10", "v200" ] ],
+    [ "lcdStatus:SCL", "esp:22", "#3b82f6", [ "h-14", "v208" ] ],
+
+    [ "rfid1:3.3V", "esp:3V3", "red", [] ],
+    [ "rfid1:GND", "esp:GND.1", "black", [] ],
+    [ "rfid1:SDA", "esp:5", "cyan", [] ],
+    [ "rfid1:SCK", "esp:18", "gold", [] ],
+    [ "rfid1:MOSI", "esp:23", "orange", [] ],
+    [ "rfid1:MISO", "esp:19", "green", [] ],
+    [ "rfid1:RST", "esp:4", "violet", [] ],
+
+    [ "pir1:VCC", "esp:5V", "red", [] ],
+    [ "pir1:GND", "esp:GND.2", "black", [] ],
+    [ "pir1:OUT", "esp:35", "#06b6d4", [] ],
+
+    [ "ledFlash:A", "esp:12", "white", [] ],
+    [ "ledFlash:C", "rFlash:1", "black", [] ],
+    [ "rFlash:2", "esp:GND.2", "black", [] ],
+
+    [ "relay1:VCC", "esp:5V", "red", [] ],
+    [ "relay1:GND", "esp:GND.2", "black", [] ],
+    [ "relay1:IN", "esp:16", "blue", [] ],
+    [ "ledLock:A", "relay1:NO", "green", [] ],
+    [ "relay1:COM", "esp:5V", "red", [] ],
+    [ "ledLock:C", "rLock:1", "black", [] ],
+    [ "rLock:2", "esp:GND.2", "black", [] ],
+
+    [ "bz1:1", "esp:GND.1", "black", [] ],
+    [ "bz1:2", "esp:17", "purple", [] ],
+
+    [ "ledAlarm:A", "esp:2", "red", [] ],
+    [ "ledAlarm:C", "rAlarm:1", "black", [] ],
+    [ "rAlarm:2", "esp:GND.1", "black", [] ],
+
+    [ "door1:1", "esp:GND.1", "black", [] ],
+    [ "door1:2", "esp:34", "gray", [] ],
+    [ "door1:3", "esp:3V3", "red", [] ],
+
+    [ "keypad1:R1", "esp:13", "#64748b", [] ],
+    [ "keypad1:R2", "esp:14", "#64748b", [] ],
+    [ "keypad1:R3", "esp:27", "#64748b", [] ],
+    [ "keypad1:R4", "esp:26", "#64748b", [] ],
+    [ "keypad1:C1", "esp:25", "#94a3b8", [] ],
+    [ "keypad1:C2", "esp:33", "#94a3b8", [] ],
+    [ "keypad1:C3", "esp:32", "#94a3b8", [] ],
+    [ "keypad1:C4", "esp:15", "#94a3b8", [] ]
+  ],
+  "dependencies": {}
+}

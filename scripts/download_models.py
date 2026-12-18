@@ -7,7 +7,7 @@ FILES = {
     "face_detection_yunet_2023mar.onnx": "face_detection_yunet/face_detection_yunet_2023mar.onnx",
     "face_recognition_sface_2021dec.onnx": "face_recognition_sface/face_recognition_sface_2021dec.onnx",
 }
-dest = Path(__file__).resolve().parents[1] / "server" / "models"
+dest = Path(__file__).resolve().parents[1] / "software" / "server" / "models"
 dest.mkdir(parents=True, exist_ok=True)
 for name, path in FILES.items():
     p = dest / name

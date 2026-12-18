@@ -22,13 +22,14 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "server"))
+sys.path.insert(0, str(ROOT / "software" / "server"))
 from app import attcodec  # noqa: E402
 from app.access import ascii_line  # noqa: E402
 
@@ -48,6 +49,17 @@ def http_post_frame(server: str, device: str, key: str, jpeg: bytes, header_hex:
             return e.code, {}
     except urllib.error.URLError as e:
         return 0, {"detail": f"Không kết nối được server: {e.reason}"}
+
+
+def http_get(server: str, path: str, key: str) -> tuple[int, list | dict]:
+    req = urllib.request.Request(server + path, method="GET", headers={"X-Api-Key": key})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, json.loads(r.read() or b"[]")
+    except urllib.error.HTTPError as e:
+        return e.code, []
+    except urllib.error.URLError:
+        return 0, []
 
 
 def http_json(server: str, path: str, key: str, body: dict | None = None, data: bytes | None = None,
@@ -247,6 +259,38 @@ def main():
     c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"fa-bridge-{int(time.time())}")
     c.on_connect, c.on_message = on_connect, on_message
     c.connect(a.broker, a.port, keepalive=30)
+
+    def poll_display():
+        last_seq = 0
+        initialized = False
+        while True:
+            st, evts = http_get(a.server, f"/api/iot/display-events?after={last_seq}", a.key)
+            if st == 200 and isinstance(evts, list):
+                if not initialized:
+                    if evts:
+                        last_seq = max(int(e.get("seq", 0)) for e in evts)
+                    initialized = True
+                else:
+                    for e in evts:
+                        seq = int(e.get("seq", 0))
+                        if seq > last_seq:
+                            last_seq = seq
+                        if e.get("origin") == "station_bridge":
+                            continue
+                        msg = {
+                            "decision": e.get("decision", "INFO"),
+                            "source": e.get("source", "FACE"),
+                            "lines": list(e.get("lines") or [])[:4],
+                            "unlock_ms": int(e.get("unlock_ms", 0) or 0),
+                            "code": e.get("code", ""),
+                            "shift": e.get("shift", ""),
+                            "status": e.get("status", ""),
+                        }
+                        c.publish(f"{base}/display", json.dumps(msg), qos=1)
+                        print(f"[display -> Wokwi] {msg['source']} {msg['decision']} | {msg['lines']}")
+            time.sleep(0.4)
+
+    threading.Thread(target=poll_display, daemon=True).start()
     print("att_codec:", attcodec.BACKEND, "| Ctrl+C để dừng")
     try:
         c.loop_forever()

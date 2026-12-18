@@ -13,7 +13,7 @@ ST = ROOT / "firmware" / "station"
 
 def pins() -> dict:
     src = (ST / "sketch.ino").read_text(encoding="utf-8")
-    return {m[0]: int(m[1]) for m in re.findall(r"#define (PIN_\w+) (\d+)", src)}
+    return {m[0]: int(m[1]) for m in re.findall(r"#define\s+(PIN_\w+)\s+(\d+)", src)}
 
 
 def conns() -> set:
@@ -25,9 +25,13 @@ def conns() -> set:
 def test_diagram_parts_exist():
     d = json.loads((ST / "diagram.json").read_text(encoding="utf-8"))
     types = {p["type"] for p in d["parts"]}
-    assert {"board-esp32-devkit-c-v4", "board-mfrc522", "board-ili9341-cap-touch",
+    assert {"board-esp32-devkit-c-v4", "board-mfrc522", "wokwi-lcd2004",
             "wokwi-pir-motion-sensor", "wokwi-membrane-keypad",
             "wokwi-relay-module", "wokwi-buzzer", "wokwi-slide-switch"} <= types
+    lcds = {p["id"]: p for p in d["parts"] if p["type"] == "wokwi-lcd2004"}
+    assert len(lcds) == 2
+    assert lcds["lcdMain"]["attrs"]["i2cAddress"] == "0x27"
+    assert lcds["lcdStatus"]["attrs"]["i2cAddress"] == "0x26"
 
 
 def test_wiring_matches_sketch_pins():
@@ -35,8 +39,8 @@ def test_wiring_matches_sketch_pins():
     expect = {
         "rfid1:SDA": p["PIN_RC522_SS"], "rfid1:RST": p["PIN_RC522_RST"], "rfid1:SCK": p["PIN_SCK"],
         "rfid1:MISO": p["PIN_MISO"], "rfid1:MOSI": p["PIN_MOSI"],
-        "tft1:CS": p["PIN_TFT_CS"], "tft1:D/C": p["PIN_TFT_DC"],
-        "tft1:SCK": p["PIN_SCK"], "tft1:MISO": p["PIN_MISO"], "tft1:MOSI": p["PIN_MOSI"],
+        "lcdMain:SDA": p["PIN_SDA"], "lcdMain:SCL": p["PIN_SCL"],
+        "lcdStatus:SDA": p["PIN_SDA"], "lcdStatus:SCL": p["PIN_SCL"],
         "pir1:OUT": p["PIN_PIR"],
         "relay1:IN": p["PIN_RELAY"], "bz1:2": p["PIN_BUZZER"], "door1:2": p["PIN_DOOR"],
         "keypad1:R1": p["PIN_ROW1"], "keypad1:R2": p["PIN_ROW2"], "keypad1:R3": p["PIN_ROW3"], "keypad1:R4": p["PIN_ROW4"],
@@ -58,10 +62,10 @@ def test_no_pin_used_twice_and_safe_gpio():
 
 def test_sketch_topics_match_bridge():
     src = (ST / "sketch.ino").read_text(encoding="utf-8")
-    assert '"/station/"' in src and '"/scan"' in src and '"/door"' in src and "/reply" in src
-    assert 'TOPIC_ID = "faceattend-do81edp"' in src
+    assert '"/station/"' in src and '"/scan"' in src and '"/door"' in src and "/reply" in src and '"/display"' in src
+    assert 'TOPIC_ID  = "faceattend-do81edp"' in src
     lib = (ST / "libraries.txt").read_text(encoding="utf-8")
-    for name in ("PubSubClient", "ArduinoJson", "MFRC522", "Adafruit ILI9341", "Keypad"):
+    for name in ("PubSubClient", "ArduinoJson", "MFRC522", "LiquidCrystal I2C", "Keypad"):
         assert name in lib
 
 
