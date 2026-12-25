@@ -1,44 +1,41 @@
 # 10. Báo cáo kiểm thử
 
-Ngày chạy: 13/12/2026 (bản 2 – quản lý nhân viên) · Môi trường: Linux x86-64, Python 3.13, OpenCV 5.0, Node 22 · Lệnh: `python -m pytest`, `node --test`, `bash reverse-engineering/build.sh`
+Cập nhật: 26/12/2026 · Lệnh: `.venv/bin/python -m pytest -q`, `node --test "software/web/tests/*.test.js"`, `bash firmware/reverse-engineering/build.sh`
 
 ## Tổng hợp
 
-| Bộ kiểm thử | Phần | Số ca | Đạt |
+| Bộ kiểm thử | Phần | Số ca | Kết quả |
 |---|---|---|---|
-| `server/tests/test_api.py` | Web/App/Desktop ↔ API | 9 | 9 |
-| `server/tests/test_api_v2.py` | API quản lý nhân viên (phân quyền, phép, lương, trạm) | 11 | 11 |
-| `server/tests/test_auth.py` | Đăng nhập, token, phân quyền | 6 | 6 |
-| `server/tests/test_hr.py` | Ca, nghỉ phép, bảng lương | 8 | 8 |
-| `server/tests/test_access.py` | Kiểm soát ra vào RFID/PIN/khuôn mặt | 11 | 11 |
-| `server/tests/test_attcodec.py` | att_codec (server) | 4 | 4 |
-| `server/tests/test_attendance.py` | Nghiệp vụ chấm công | 8 | 8 |
-| `server/tests/test_db.py` | CSDL | 5 | 5 |
-| `server/tests/test_face_engine_real.py` | AI (model thật) | 2 | 2 |
-| `server/tests/test_iot.py` | IoT | 3 | 3 |
-| `server/tests/test_iot_mqtt_e2e.py` | IoT (MQTT thật) | 1 | 1 |
-| `server/tests/test_matcher.py` | AI (so khớp, chất lượng) | 8 | 8 |
-| `desktop/tests/test_client.py` | Desktop (API client + đăng nhập) | 7 | 7 |
-| `desktop/tests/test_logic.py` | Desktop (logic) | 7 | 7 |
-| `firmware/tests/test_simulator.py` | Firmware (giả lập dòng lệnh) | 3 | 3 |
-| `firmware/tests/test_wokwi.py` | Mô phỏng Wokwi + bridge | 7 | 7 |
-| `firmware/tests/test_station.py` | Trạm RFID: sơ đồ chân + bridge trạm | 12 | 12 |
-| `reverse-engineering/tests/test_differential.py` | Kỹ nghệ ngược (vi sai Python) | 5 | 5 |
-| `web/tests/utils.test.js` | Web (JS) | 6 | 6 |
-| `web/tests/attcodec.test.js` | Bo mạch ảo: att_codec JS | 4 | 4 |
-| `web/tests/devicesim.test.js` | Bo mạch ảo: mô hình firmware | 7 | 7 |
-| `web/tests/hr.test.js` | Web: hàm quản lý nhân viên | 6 | 6 |
-| `web/tests/stationsim.test.js` | Trạm ảo: máy trạng thái firmware | 9 | 9 |
-| `mobile/tests/mobile.test.js` | App (JS) | 5 | 5 |
-| `reverse-engineering/tests/test_att_codec.c` | att_codec C (firmware) | 16 | 16 |
-| `reverse-engineering/tests/test_recon_c.c` | Vi sai mã máy ↔ C tái tạo | 62 880 trường hợp | 0 sai khác |
-| **Tổng** | | **170 ca unit test + 62 880 ca vi sai** | **100%** |
+| `software/server/tests/test_api.py` | Web/Desktop ↔ API | 9 | 9 đạt |
+| `software/server/tests/test_api_v2.py` | API quản lý nhân viên (phân quyền, phép, lương, trạm) | 6 | 6 đạt |
+| `software/server/tests/test_admin_and_manual_leave.py` | Quản lý tài khoản quản trị & nghỉ phép thủ công | 2 | 2 đạt |
+| `software/server/tests/test_auth.py` | Đăng nhập, token, phân quyền | 5 | 5 đạt |
+| `software/server/tests/test_hr.py` | Ca, nghỉ phép, bảng lương | 8 | 8 đạt |
+| `software/server/tests/test_shift_rules.py` | Quy tắc đa ca & ca đêm | 5 | 5 đạt |
+| `software/server/tests/test_access.py` | Kiểm soát ra vào RFID/PIN/khuôn mặt | 11 | 11 đạt |
+| `software/server/tests/test_attcodec.py` | att_codec (server) | 4 | 4 đạt |
+| `software/server/tests/test_attendance.py` | Nghiệp vụ chấm công | 8 | 8 đạt |
+| `software/server/tests/test_db.py` | CSDL | 5 | 5 đạt |
+| `software/server/tests/test_face_engine_real.py` | AI (model thật) | 2 | 2 đạt |
+| `software/server/tests/test_liveness.py` | Chống giả mạo (Passive + Active) | 6 | 6 đạt |
+| `software/server/tests/test_iot.py` | IoT | 3 | 3 đạt |
+| `software/server/tests/test_iot_mqtt_e2e.py` | IoT (MQTT thật) | 1 | 1 bỏ qua (cần `amqtt`) |
+| `software/server/tests/test_matcher.py` | AI (so khớp, chất lượng) | 8 | 8 đạt |
+| `software/desktop/tests/test_client.py` | Desktop (API client + đăng nhập) | 7 | 7 đạt |
+| `software/desktop/tests/test_logic.py` | Desktop (logic) | 8 | 8 đạt |
+| `firmware/tests/test_station.py` | Trạm RFID & Dual LCD: sơ đồ chân + bridge | 12 | 12 đạt |
+| `firmware/reverse-engineering/tests/test_differential.py` | Kỹ nghệ ngược (vi sai Python) | 5 | 5 đạt |
+| `software/web/tests/utils.test.js` | Web: hàm tiện ích | 6 | 6 đạt |
+| `software/web/tests/attcodec.test.js` | Web: att_codec JS | 4 | 4 đạt |
+| `software/web/tests/hr.test.js` | Web: hàm quản lý nhân viên | 6 | 6 đạt |
+| `software/web/tests/kiosk_guide.test.js` | Web: hướng dẫn Kiosk & Liveness | 3 | 3 đạt |
+| `firmware/reverse-engineering/tests/test_att_codec.c` | att_codec C (firmware) | 16 | 16 đạt |
+| `firmware/reverse-engineering/tests/test_recon_c.c` | Vi sai mã máy ↔ C tái tạo | 62 880 trường hợp | 0 sai khác |
+| **Tổng** | | **150 ca unit test + 62 880 ca vi sai** | **149/150 đạt (1 bỏ qua), 0 lỗi** |
 
-App Flutter có thêm 23 test Dart (`mobile_flutter/test`): `flutter analyze` và `flutter test` đều đạt trên GitHub Actions ngày 13/12/2026 (lần chạy 49053181386), và file APK 1.0.2 build thành công. Chi tiết các ca của bản 2 ở [docs/12 · kiểm thử](12-quan-ly-nhan-vien/04-kiem-thu.md).
+> Ghi chú: Các bộ test cũ của `mobile/`, `mobile_flutter/`, `web/sim/`, `firmware/tests/test_simulator.py` và `firmware/tests/test_wokwi.py` không còn trong cấu trúc repo hiện tại.
 
-**Chạy lại trên máy Windows của nhóm** (Python 3.9.9, `D:\FaceAttend-IoT`, `run_tests.bat`, 12/12/2026): 58 đạt, 1 bỏ qua (MQTT e2e cần `amqtt`). Đây là lần chạy trước khi thêm mô phỏng; module mã máy `attcodec.dll` được nạp native.
-
-Chạy lại với `ATTCODEC_FORCE_PY=1` (ép dùng bản Python tái tạo thay cho mã máy): toàn bộ test server đều đạt, tức hệ thống vẫn đúng khi không nạp được DLL.
+**Chạy lại với `ATTCODEC_FORCE_PY=1`** (ép dùng bản Python tái tạo thay cho mã máy): toàn bộ test server đều đạt, tức hệ thống vẫn đúng khi không nạp được thư viện C.
 
 ## Chi tiết từng ca (pytest)
 

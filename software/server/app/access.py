@@ -22,7 +22,7 @@ SHIFT_MARGIN_MIN = 30
 
 
 def ascii_line(text: str, width: int = 21) -> str:
-    """Bỏ dấu tiếng Việt để màn OLED (font ASCII) hiển thị được, cắt theo độ rộng."""
+    """Bỏ dấu tiếng Việt để màn hình LCD 20×4 (font ASCII) hiển thị được, cắt theo độ rộng."""
     text = str(text).replace("đ", "d").replace("Đ", "D")
     text = "".join(c for c in unicodedata.normalize("NFD", text) if unicodedata.category(c) != "Mn")
     return text[:width]
